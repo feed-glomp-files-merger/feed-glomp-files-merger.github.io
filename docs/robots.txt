@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://feed-glomp-files-merger.github.io/sitemap.xml
