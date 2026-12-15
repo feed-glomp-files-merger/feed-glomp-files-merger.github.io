@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feed Glomp</title>
+<meta name="description" content="Feed your PDF files to Glomp and get one merged PDF back. Everything happens in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='19' rx='14' ry='11' fill='%23e9b52f' stroke='%239c6f12' stroke-width='2'/%3E%3Ccircle cx='11' cy='7' r='4' fill='%23fff' stroke='%239c6f12'/%3E%3Ccircle cx='21' cy='7' r='4' fill='%23fff' stroke='%239c6f12'/%3E%3Ccircle cx='10' cy='7' r='1.6'/%3E%3Ccircle cx='20' cy='7' r='1.6'/%3E%3Cpath d='M5 20 Q10 25 15 21' stroke='%235a3a08' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --surface: #ffffff;
+    --text: #1d1d1b;
+    --muted: #66645e;
+    --border: #dddad3;
+    --accent: #2f7d4f;
+    --accent-text: #ffffff;
+    --accent-soft: #e4f2e9;
+    --error: #b3261e;
+    --error-soft: #fdecea;
+    --bubble: #ffffff;
+    --bubble-text: #1d1d1b;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161615;
+      --surface: #212120;
+      --text: #ecebe7;
+      --muted: #a3a19a;
+      --border: #383733;
+      --accent: #6fcf97;
+      --accent-text: #0e2116;
+      --accent-soft: #1b3324;
+      --error: #ff8a80;
+      --error-soft: #3b1f1d;
+      --bubble: #2c2b29;
+      --bubble-text: #ecebe7;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161615;
+    --surface: #212120;
+    --text: #ecebe7;
+    --muted: #a3a19a;
+    --border: #383733;
+    --accent: #6fcf97;
+    --accent-text: #0e2116;
+    --accent-soft: #1b3324;
+    --error: #ff8a80;
+    --error-soft: #3b1f1d;
+    --bubble: #2c2b29;
+    --bubble-text: #ecebe7;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.9rem; margin: 0 0 2px; letter-spacing: -0.01em; }
+  .lead { color: var(--muted); margin: 0 0 12px; }
+
+  /* ---------- Stage: Glomp, bubble, drop zone, poop ---------- */
+  .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 640 / 420;
+    container-type: inline-size;
+    user-select: none;
+  }
+  .stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+  .bubble {
+    position: absolute; left: 56%; top: 3%; width: 41%;
+    background: var(--bubble); color: var(--bubble-text);
+    border: 3px solid #5a3a08; border-radius: 22px;
+    padding: 2.2cqw 2.6cqw;
+    font-weight: 800; font-size: clamp(13px, 3.4cqw, 24px); line-height: 1.2;
+    text-align: center;
+  }
+  .bubble::after {
+    content: ""; position: absolute; left: -14px; bottom: 16px;
+    width: 22px; height: 22px; background: var(--bubble);
+    border-left: 3px solid #5a3a08; border-bottom: 3px solid #5a3a08;
+    transform: skewY(-30deg) rotate(20deg);
+  }
+  .bubble.pop { animation: pop .35s ease-out; }
+  @keyframes pop { 0% { transform: scale(.85); } 60% { transform: scale(1.06); } 100% { transform: none; } }
+
+  .belly-drop {
+    position: absolute; left: 22.5%; top: 44%; width: 33.5%; height: 29%;
+    border: 3px dashed #9c6f12; border-radius: 50%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; cursor: pointer; color: #5a3a08;
+    transition: background .15s, transform .15s;
+  }
+  .belly-drop:hover, .belly-drop.over { background: rgba(255, 255, 255, .45); transform: scale(1.04); }
+  .belly-drop:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .belly-drop strong { font-size: clamp(11px, 2.5cqw, 17px); line-height: 1.15; }
+  .belly-drop span { font-size: clamp(10px, 1.9cqw, 13px); }
+  .belly-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+  .poop { position: absolute; left: 69%; top: 42%; width: 29%; aspect-ratio: 200 / 240; display: none; transform-origin: 12% 45%; }
+  .poop svg { width: 100%; height: 100%; overflow: visible; }
+  .poop button {
+    position: absolute; left: 50%; top: 82%; transform: translate(-50%, -50%);
+    padding: .45em .9em; border-radius: 999px; border: 2px solid #4f2e14;
+    background: #fff4dc; color: #4f2e14; font: inherit; font-weight: 800;
+    font-size: clamp(11px, 2.2cqw, 15px); cursor: pointer; white-space: nowrap;
+  }
+  .poop button:hover { background: #ffe6a8; }
+  .poop button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .stink { animation: stink 2.2s ease-in-out infinite; transform-box: fill-box; }
+  .stink:nth-of-type(2) { animation-delay: .7s; }
+  .stink:nth-of-type(3) { animation-delay: 1.4s; }
+  @keyframes stink {
+    0% { opacity: 0; transform: translateY(10px); }
+    40% { opacity: .8; }
+    100% { opacity: 0; transform: translateY(-22px); }
+  }
+
+  /* Glomp's moods, driven by classes on .stage */
+  #glomp-g { transform-box: fill-box; transform-origin: 50% 100%; animation: breathe 3.2s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scale(1.012, .99); } }
+  .eye { transform-box: fill-box; transform-origin: center; animation: blink 5s infinite; }
+  .eye:nth-child(2) { animation-delay: .12s; }
+  .eye:nth-child(3) { animation-delay: .24s; }
+  @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+  .pupil { transform: translate(-6px, 2px); }
+  .mouth-open-g, .squint, .bubbles { display: none; }
+  .blush { opacity: 0; transition: opacity .3s; }
+
+  .stage.mouth-open .mouth-open-g { display: inline; }
+  .stage.mouth-open .mouth-closed-g { display: none; }
+
+  .stage.digesting #glomp-g { animation: wobble .45s ease-in-out infinite; }
+  .stage.digesting .bubbles { display: inline; }
+  .stage.digesting .pupil { animation: roll .7s linear infinite; }
+  @keyframes wobble { 0%, 100% { transform: scale(1, 1) rotate(0); } 25% { transform: scale(1.03, .97) rotate(-1deg); } 75% { transform: scale(.97, 1.03) rotate(1deg); } }
+  @keyframes roll { 0% { transform: translate(-6px, 0); } 25% { transform: translate(0, -6px); } 50% { transform: translate(6px, 0); } 75% { transform: translate(0, 6px); } 100% { transform: translate(-6px, 0); } }
+  .bubbles circle { transform-box: fill-box; animation: gurgle 1s ease-in infinite; }
+  .bubbles circle:nth-child(2) { animation-delay: .3s; }
+  .bubbles circle:nth-child(3) { animation-delay: .6s; }
+  .bubbles circle:nth-child(4) { animation-delay: .45s; }
+  @keyframes gurgle { 0% { opacity: 0; transform: translateY(14px) scale(.4); } 50% { opacity: 1; } 100% { opacity: 0; transform: translateY(-20px) scale(1.1); } }
+
+  .stage.straining #glomp-g { animation: strain .12s linear infinite; }
+  .stage.straining .pupil { display: none; }
+  .stage.straining .eyeball { fill: #e9b52f; }
+  .stage.straining .squint { display: inline; }
+  .stage.straining .blush { opacity: .9; }
+  @keyframes strain { 0%, 100% { transform: translate(0, 0) scale(1.02, .98); } 50% { transform: translate(2px, 1px) scale(1.02, .98); } }
+
+  .stage.done .eye { animation: none; }
+  .stage.done .pupil { transform: translate(-3px, -2px); }
+
+  .stage:not(.feeding) .belly-drop { display: none; }
+  .stage.done .poop { display: block; }
+
+  /* ---------- Paper flying into Glomp's mouth ---------- */
+  .paper {
+    position: fixed; z-index: 10; width: 40px; height: 52px; pointer-events: none;
+    background: #fff; border: 2px solid #8a8780; border-radius: 4px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .2);
+  }
+  .paper::before {
+    content: "PDF"; position: absolute; left: 3px; right: 3px; top: 6px;
+    background: #c8102e; color: #fff; font: 800 10px/14px system-ui, sans-serif; text-align: center; border-radius: 2px;
+  }
+  .paper::after {
+    content: ""; position: absolute; left: 6px; right: 6px; top: 26px; height: 16px;
+    background: repeating-linear-gradient(#c9c6bf 0 2px, transparent 2px 6px);
+  }
+
+  /* ---------- Controls ---------- */
+  .controls { margin-top: 12px; }
+  .list-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 8px 0; }
+  .list-head h2 { font-size: 1.05rem; margin: 0; }
+  .list-head .count { color: var(--muted); font-size: .9rem; }
+
+  ol#files { list-style: none; margin: 0; padding: 0; }
+  ol#files li {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 10px 10px 12px; margin-bottom: 8px;
+  }
+  ol#files li.dragging { opacity: .4; }
+  ol#files li.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+  ol#files li.drop-after { box-shadow: 0 3px 0 var(--accent); }
+  .handle { cursor: grab; color: var(--muted); padding: 0 2px; }
+  .pos {
+    flex: none; width: 26px; height: 26px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; font-size: .85rem; font-weight: 700;
+  }
+  .meta { flex: 1; min-width: 0; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .info { color: var(--muted); font-size: .85rem; }
+  .info.bad { color: var(--error); }
+  .actions { display: flex; gap: 4px; flex: none; }
+  .icon-btn {
+    width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border);
+    background: transparent; color: var(--text); cursor: pointer; font-size: 1rem; line-height: 1;
+  }
+  .icon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .icon-btn:disabled { opacity: .35; cursor: default; }
+  .empty { color: var(--muted); font-size: .95rem; margin: 4px 0 8px; }
+
+  .output { margin-top: 18px; }
+  .output label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .field { display: flex; }
+  .field input {
+    flex: 1; min-width: 0; padding: 10px 12px; font: inherit; color: var(--text);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius) 0 0 var(--radius);
+  }
+  .field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .field .suffix {
+    padding: 10px 12px; border: 1px solid var(--border); border-left: 0;
+    border-radius: 0 var(--radius) var(--radius) 0; color: var(--muted); background: var(--bg);
+  }
+
+  .buttons { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+  .btn { padding: 12px 20px; border-radius: var(--radius); font: inherit; font-weight: 700; cursor: pointer; border: 1px solid transparent; }
+  .btn.primary { background: var(--accent); color: var(--accent-text); font-size: 1.05rem; animation: appear .4s ease-out; }
+  .btn.ghost { background: transparent; color: var(--text); border-color: var(--border); }
+  .btn.ghost:hover { border-color: var(--text); }
+  .btn[hidden] { display: none; }
+  @keyframes appear { from { opacity: 0; transform: translateY(8px) scale(.96); } }
+
+  .status { margin-top: 16px; padding: 12px 14px; border-radius: var(--radius); background: var(--error-soft); color: var(--error); }
+  .status:empty { display: none; }
+
+  .busy .controls { opacity: .5; pointer-events: none; }
+  .finished .controls, .finished footer { display: none; }
+
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.6rem; }
+    .handle { display: none; }
+    .bubble::after { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #glomp-g, .eye, .stink, .bubbles circle, .pupil { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<main id="app">
+  <h1>Feed Glomp</h1>
+  <p class="lead">Meet Glomp. Feed it your PDF files and it gives them back as one merged PDF. Everything happens in your browser: your files are never uploaded.</p>
+
+  <div class="stage feeding" id="stage">
+    <svg viewBox="0 0 640 420" aria-hidden="true">
+      <g id="glomp-g">
+        <ellipse cx="250" cy="392" rx="200" ry="14" fill="rgba(0,0,0,.15)"/>
+        <!-- tail -->
+        <path d="M430 205 C 485 190, 495 128, 460 116 C 436 108, 426 136, 448 146" fill="none" stroke="#9c6f12" stroke-width="18" stroke-linecap="round"/>
+        <path d="M430 205 C 485 190, 495 128, 460 116 C 436 108, 426 136, 448 146" fill="none" stroke="#e9b52f" stroke-width="11" stroke-linecap="round"/>
+        <!-- legs -->
+        <g fill="#d6a126" stroke="#9c6f12" stroke-width="4">
+          <rect x="122" y="292" width="48" height="88" rx="22"/>
+          <rect x="192" y="300" width="48" height="84" rx="22"/>
+          <rect x="290" y="300" width="48" height="84" rx="22"/>
+          <rect x="356" y="290" width="48" height="90" rx="22"/>
+          <ellipse cx="140" cy="380" rx="32" ry="12"/>
+          <ellipse cx="210" cy="384" rx="32" ry="12"/>
+          <ellipse cx="308" cy="384" rx="32" ry="12"/>
+          <ellipse cx="374" cy="380" rx="32" ry="12"/>
+        </g>
+        <!-- eye stalks -->
+        <g stroke-linecap="round" fill="none">
+          <path d="M190 100 Q 170 70 165 42" stroke="#9c6f12" stroke-width="17"/>
+          <path d="M245 92 Q 240 60 238 30" stroke="#9c6f12" stroke-width="17"/>
+          <path d="M300 100 Q 312 70 312 44" stroke="#9c6f12" stroke-width="17"/>
+          <path d="M190 100 Q 170 70 165 42" stroke="#e9b52f" stroke-width="10"/>
+          <path d="M245 92 Q 240 60 238 30" stroke="#e9b52f" stroke-width="10"/>
+          <path d="M300 100 Q 312 70 312 44" stroke="#e9b52f" stroke-width="10"/>
+        </g>
+        <!-- body -->
+        <path d="M68 222 C 58 132, 150 86, 252 86 C 362 86, 452 132, 452 226 C 452 312, 372 342, 252 342 C 140 342, 74 306, 68 222 Z" fill="#e9b52f" stroke="#9c6f12" stroke-width="5"/>
+        <g fill="#d39a1f">
+          <circle cx="335" cy="122" r="13"/>
+          <circle cx="372" cy="152" r="8"/>
+          <circle cx="402" cy="248" r="11"/>
+          <circle cx="132" cy="138" r="9"/>
+          <circle cx="410" cy="200" r="6"/>
+        </g>
+        <ellipse cx="250" cy="248" rx="122" ry="80" fill="#f7e2a4"/>
+        <!-- rear -->
+        <path d="M444 256 q 6 6 0 12" fill="none" stroke="#9c6f12" stroke-width="3" stroke-linecap="round"/>
+        <!-- digestion bubbles -->
+        <g class="bubbles" fill="#e2b85a">
+          <circle cx="210" cy="270" r="9"/>
+          <circle cx="262" cy="292" r="7"/>
+          <circle cx="300" cy="258" r="11"/>
+          <circle cx="236" cy="230" r="6"/>
+        </g>
+        <!-- blush -->
+        <g class="blush" fill="#f08a7e">
+          <ellipse cx="160" cy="170" rx="16" ry="8"/>
+          <ellipse cx="225" cy="160" rx="14" ry="7"/>
+        </g>
+        <!-- mouth closed -->
+        <g class="mouth-closed-g">
+          <path d="M80 196 Q 122 236 170 206" fill="none" stroke="#5a3a08" stroke-width="6" stroke-linecap="round"/>
+          <path d="M104 214 l7 13 l6 -10 Z M136 222 l6 13 l7 -13 Z" fill="#fff" stroke="#5a3a08" stroke-width="2" stroke-linejoin="round"/>
+        </g>
+        <!-- mouth open -->
+        <g class="mouth-open-g">
+          <path d="M70 170 Q 132 158 176 200 Q 134 270 72 254 Q 56 212 70 170 Z" fill="#4a1a14" stroke="#5a3a08" stroke-width="5" stroke-linejoin="round"/>
+          <ellipse cx="108" cy="238" rx="27" ry="11" fill="#e0656b"/>
+          <path d="M84 170 l6 14 l7 -15 Z M112 167 l7 15 l7 -15 Z M140 172 l6 14 l8 -10 Z" fill="#fff" stroke="#5a3a08" stroke-width="2" stroke-linejoin="round"/>
+        </g>
+        <circle id="mouth-target" cx="116" cy="212" r="1" fill="none"/>
+        <circle id="rear-point" cx="448" cy="262" r="1" fill="none"/>
+        <!-- eyes -->
+        <g id="eyes">
+          <g transform="translate(165 40)"><g class="eye">
+            <circle class="eyeball" r="21" fill="#fff" stroke="#9c6f12" stroke-width="4"/>
+            <circle class="pupil" r="8" fill="#1d1d1b"/>
+            <path class="squint" d="M-11 -8 L7 0 L-11 8" fill="none" stroke="#1d1d1b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </g></g>
+          <g transform="translate(238 28)"><g class="eye">
+            <circle class="eyeball" r="23" fill="#fff" stroke="#9c6f12" stroke-width="4"/>
+            <circle class="pupil" r="9" fill="#1d1d1b"/>
+            <path class="squint" d="M-11 -8 L7 0 L-11 8" fill="none" stroke="#1d1d1b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </g></g>
+          <g transform="translate(312 44)"><g class="eye">
+            <circle class="eyeball" r="19" fill="#fff" stroke="#9c6f12" stroke-width="4"/>
+            <circle class="pupil" r="7" fill="#1d1d1b"/>
+            <path class="squint" d="M-11 -8 L7 0 L-11 8" fill="none" stroke="#1d1d1b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </g></g>
+        </g>
+      </g>
+    </svg>
+
+    <div class="bubble" id="bubble" role="status" aria-live="polite">Feed me with some files</div>
+
+    <label class="belly-drop" id="drop">
+      <input type="file" id="picker" accept="application/pdf,.pdf" multiple>
+      <strong>Drop PDFs here</strong>
+      <span>or click to choose</span>
+    </label>
+
+    <div class="poop" id="poop">
+      <svg viewBox="0 -50 200 240" aria-hidden="true">
+        <g fill="none" stroke="#8a9a5b" stroke-width="4" stroke-linecap="round">
+          <path class="stink" d="M70 0 q -10 -12 0 -24 q 10 -12 0 -24"/>
+          <path class="stink" d="M100 -6 q -10 -12 0 -24 q 10 -12 0 -24"/>
+          <path class="stink" d="M130 0 q -10 -12 0 -24 q 10 -12 0 -24"/>
+        </g>
+        <g stroke="#4f2e14" stroke-width="4" stroke-linejoin="round">
+          <path d="M15 170 C 0 150, 20 116, 55 116 L 145 116 C 180 116, 200 150, 185 170 C 175 188, 25 188, 15 170 Z" fill="#7b4a24"/>
+          <path d="M38 122 C 26 98, 50 76, 80 76 L 124 76 C 154 76, 172 98, 162 122 Z" fill="#7b4a24"/>
+          <path d="M68 82 C 60 62, 80 48, 100 40 C 103 28, 97 20, 90 12 C 114 16, 132 40, 128 60 C 140 66, 138 80, 130 86 Z" fill="#7b4a24"/>
+        </g>
+        <g fill="none" stroke="#a46a3a" stroke-width="5" stroke-linecap="round">
+          <path d="M40 132 Q 70 124 96 128"/>
+          <path d="M62 90 Q 84 84 104 88"/>
+          <path d="M92 50 Q 104 46 112 52"/>
+        </g>
+      </svg>
+      <button type="button" id="download">Download</button>
+    </div>
+  </div>
+
+  <div class="buttons">
+    <button class="btn primary" id="merge" hidden>Now look what I have for you</button>
+    <button class="btn ghost" id="again" hidden>Feed me again</button>
+  </div>
+
+  <div class="controls" id="controls">
+    <div class="list-head">
+      <h2>Files to merge, in this order</h2>
+      <span class="count" id="count"></span>
+    </div>
+    <ol id="files"></ol>
+    <p class="empty" id="empty">Glomp's belly is empty. Drop at least two PDFs on it.</p>
+
+    <div class="output">
+      <label for="outname">Output file name</label>
+      <div class="field">
+        <input id="outname" type="text" value="merged" spellcheck="false" autocomplete="off">
+        <span class="suffix">.pdf</span>
+      </div>
+    </div>
+
+    <div class="buttons">
+      <button class="btn ghost" id="clear" hidden>Clear list</button>
+    </div>
+  </div>
+
+  <div class="status" id="status" role="alert"></div>
+
+  <footer>
+    Drag the files, or use the arrows, to change the order. The merged PDF follows the list from top to bottom.
+    Glomp digests your files right in your browser: nothing is sent anywhere.
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+(() => {
+  const { PDFDocument } = window.PDFLib || {};
+  const $ = id => document.getElementById(id);
+
+  const app = $("app"), stage = $("stage"), bubble = $("bubble");
+  const picker = $("picker"), drop = $("drop"), poop = $("poop");
+  const list = $("files"), empty = $("empty"), count = $("count"), outname = $("outname");
+  const mergeBtn = $("merge"), againBtn = $("again"), clearBtn = $("clear"), downloadBtn = $("download");
+  const status = $("status");
+
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const speed = reduceMotion ? 0.15 : 1;
+  const wait = ms => new Promise(r => setTimeout(r, ms * speed));
+
+  // Each entry: { id, file, pages (number|null), error (string|null) }
+  let entries = [];
+  let nextId = 1;
+  let dragId = null;
+  let state = "feeding"; // feeding | busy | done
+  let result = null;     // { bytes, name, pages }
+
+  function say(text) {
+    if (bubble.textContent === text) return;
+    bubble.textContent = text;
+    bubble.classList.remove("pop");
+    void bubble.offsetWidth;
+    bubble.classList.add("pop");
+  }
+
+  function setStage(...classes) {
+    stage.className = "stage " + classes.join(" ");
+  }
+
+  function showError(text) { status.textContent = text || ""; }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " KB";
+    return (bytes / 1024 / 1024).toFixed(1) + " MB";
+  }
+
+  async function inspect(entry) {
+    try {
+      const doc = await PDFDocument.load(await entry.file.arrayBuffer());
+      entry.pages = doc.getPageCount();
+    } catch (err) {
+      entry.error = /encrypt/i.test(String(err))
+        ? "Password-protected, Glomp can't eat this one"
+        : "Not a valid PDF";
+    }
+    render();
+  }
+
+  function addFiles(fileList) {
+    if (state !== "feeding") return;
+    if (!PDFDocument) {
+      showError("Error: the PDF library could not be loaded. Check your internet connection and reload the page.");
+      return;
+    }
+    const pdfs = [...fileList].filter(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+    const skipped = fileList.length - pdfs.length;
+    for (const file of pdfs) {
+      const entry = { id: nextId++, file, pages: null, error: null };
+      entries.push(entry);
+      inspect(entry);
+    }
+    showError(skipped ? `Glomp spat out ${skipped} file(s) that are not PDFs.` : "");
+    if (pdfs.length) say("Yum! More?");
+    render();
+  }
+
+  function move(id, delta) {
+    const i = entries.findIndex(e => e.id === id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= entries.length) return;
+    [entries[i], entries[j]] = [entries[j], entries[i]];
+    render();
+    list.querySelector(`[data-id="${id}"] [data-act="${delta < 0 ? "up" : "down"}"]`)?.focus();
+  }
+
+  function remove(id) {
+    entries = entries.filter(e => e.id !== id);
+    render();
+  }
+
+  function ready() {
+    return entries.length >= 2 && entries.every(e => e.pages !== null && !e.error);
+  }
+
+  function render() {
+    list.innerHTML = "";
+    entries.forEach((e, i) => {
+      const li = document.createElement("li");
+      li.dataset.id = e.id;
+      li.draggable = state === "feeding";
+      const info = e.error ? e.error
+        : e.pages === null ? `${formatSize(e.file.size)} · reading…`
+        : `${formatSize(e.file.size)} · ${e.pages} page${e.pages > 1 ? "s" : ""}`;
+      li.innerHTML = `
+        <span class="handle" aria-hidden="true">⋮⋮</span>
+        <span class="pos">${i + 1}</span>
+        <div class="meta"><div class="name"></div><div class="info${e.error ? " bad" : ""}"></div></div>
+        <div class="actions">
+          <button class="icon-btn" data-act="up" aria-label="Move up" ${i === 0 ? "disabled" : ""}>↑</button>
+          <button class="icon-btn" data-act="down" aria-label="Move down" ${i === entries.length - 1 ? "disabled" : ""}>↓</button>
+          <button class="icon-btn" data-act="remove" aria-label="Remove">✕</button>
+        </div>`;
+      li.querySelector(".name").textContent = e.file.name;
+      li.querySelector(".name").title = e.file.name;
+      li.querySelector(".info").textContent = info;
+      list.appendChild(li);
+    });
+
+    const n = entries.length;
+    empty.style.display = n || state !== "feeding" ? "none" : "";
+    const totalPages = entries.reduce((s, e) => s + (e.pages || 0), 0);
+    count.textContent = n ? `${n} file${n > 1 ? "s" : ""}${totalPages ? ` · ${totalPages} pages` : ""}` : "";
+    clearBtn.hidden = n === 0 || state !== "feeding";
+    mergeBtn.hidden = !(state === "feeding" && ready());
+    againBtn.hidden = state !== "done";
+
+    if (state === "feeding") {
+      if (n === 0) say("Feed me with some files");
+      else if (entries.some(e => e.error)) say("Bleh! Take that one out.");
+      else if (n === 1) say("Only one? I'm still hungry!");
+    }
+  }
+
+  // ---------- List interactions ----------
+  list.addEventListener("click", ev => {
+    const btn = ev.target.closest("button[data-act]");
+    if (!btn || state !== "feeding") return;
+    const id = Number(btn.closest("li").dataset.id);
+    const act = btn.dataset.act;
+    if (act === "up") move(id, -1);
+    else if (act === "down") move(id, 1);
+    else if (act === "remove") remove(id);
+  });
+
+  function clearMarkers() {
+    list.querySelectorAll(".drop-before, .drop-after").forEach(el => el.classList.remove("drop-before", "drop-after"));
+  }
+  list.addEventListener("dragstart", ev => {
+    const li = ev.target.closest("li");
+    if (!li) return;
+    dragId = Number(li.dataset.id);
+    li.classList.add("dragging");
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("text/plain", String(dragId));
+  });
+  list.addEventListener("dragend", () => {
+    dragId = null;
+    clearMarkers();
+    list.querySelector(".dragging")?.classList.remove("dragging");
+  });
+  list.addEventListener("dragover", ev => {
+    if (dragId === null) return;
+    const li = ev.target.closest("li");
+    if (!li) return;
+    ev.preventDefault();
+    clearMarkers();
+    const r = li.getBoundingClientRect();
+    li.classList.add(ev.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after");
+  });
+  list.addEventListener("drop", ev => {
+    if (dragId === null) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const li = ev.target.closest("li");
+    if (!li) return;
+    const targetId = Number(li.dataset.id);
+    const before = li.classList.contains("drop-before");
+    clearMarkers();
+    if (targetId === dragId) return;
+    const moving = entries.find(e => e.id === dragId);
+    entries = entries.filter(e => e.id !== dragId);
+    let idx = entries.findIndex(e => e.id === targetId);
+    if (!before) idx += 1;
+    entries.splice(idx, 0, moving);
+    render();
+  });
+
+  // ---------- Adding files (belly, or anywhere on the page) ----------
+  picker.addEventListener("change", () => { addFiles(picker.files); picker.value = ""; });
+  const isFileDrag = ev => [...(ev.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragover", ev => {
+    if (!isFileDrag(ev)) return;
+    ev.preventDefault();
+    if (state === "feeding") {
+      drop.classList.add("over");
+      stage.classList.add("mouth-open");
+    }
+  });
+  document.addEventListener("dragleave", ev => {
+    if (ev.relatedTarget === null) {
+      drop.classList.remove("over");
+      stage.classList.remove("mouth-open");
+    }
+  });
+  document.addEventListener("drop", ev => {
+    if (!isFileDrag(ev)) return;
+    ev.preventDefault();
+    drop.classList.remove("over");
+    stage.classList.remove("mouth-open");
+    addFiles(ev.dataTransfer.files);
+  });
+
+  clearBtn.addEventListener("click", () => { entries = []; showError(""); render(); });
+
+  // ---------- Merge ----------
+  function outputName() {
+    const base = outname.value.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "_");
+    return (base || "merged") + ".pdf";
+  }
+
+  async function mergeFiles(files) {
+    const merged = await PDFDocument.create();
+    for (const file of files) {
+      const src = await PDFDocument.load(await file.arrayBuffer());
+      const pages = await merged.copyPages(src, src.getPageIndices());
+      pages.forEach(p => merged.addPage(p));
+    }
+    return { bytes: await merged.save(), pages: merged.getPageCount() };
+  }
+
+  function centerOf(el) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  async function eatFiles() {
+    const items = [...list.children];
+    for (const li of items) {
+      const target = centerOf($("mouth-target"));
+      const r = li.getBoundingClientRect();
+      const paper = document.createElement("div");
+      paper.className = "paper";
+      paper.style.left = (r.left + 8) + "px";
+      paper.style.top = (r.top + r.height / 2 - 26) + "px";
+      document.body.appendChild(paper);
+      li.style.visibility = "hidden";
+      stage.classList.add("mouth-open");
+      say("Nom nom nom…");
+      const from = centerOf(paper);
+      const dx = target.x - from.x, dy = target.y - from.y;
+      await paper.animate([
+        { transform: "translate(0, 0) rotate(0) scale(1)" },
+        { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 90}px) rotate(-200deg) scale(1)`, offset: 0.5 },
+        { transform: `translate(${dx}px, ${dy}px) rotate(-360deg) scale(.15)`, opacity: 0.7 },
+      ], { duration: 700 * speed, easing: "ease-in" }).finished;
+      paper.remove();
+      stage.classList.remove("mouth-open");
+      await wait(180);
+    }
+  }
+
+  async function pushOut() {
+    setStage("busy", "straining");
+    say("Hnnnngh…");
+    await wait(1100);
+    setStage("busy", "straining", "done");
+    const rear = centerOf($("rear-point"));
+    const pr = poop.getBoundingClientRect();
+    const ox = pr.left + pr.width * 0.12, oy = pr.top + pr.height * 0.45;
+    const dx = rear.x - ox, dy = rear.y - oy;
+    await poop.animate([
+      { transform: `translate(${dx}px, ${dy}px) scale(.08)` },
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.3}px) scale(.45)`, offset: 0.45 },
+      { transform: "translate(0, 0) scale(1.1, .88)", offset: 0.78 },
+      { transform: "translate(0, 0) scale(.96, 1.05)", offset: 0.9 },
+      { transform: "none" },
+    ], { duration: 1500 * speed, easing: "ease-out" }).finished;
+  }
+
+  mergeBtn.addEventListener("click", async () => {
+    if (!ready()) return;
+    state = "busy";
+    app.classList.add("busy");
+    showError("");
+    mergeBtn.hidden = true;
+    clearBtn.hidden = true;
+    setStage("busy");
+    stage.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    await wait(350);
+
+    const merging = mergeFiles(entries.map(e => e.file));
+    merging.catch(() => {}); // handled below
+    await eatFiles();
+
+    setStage("busy", "digesting");
+    say("Grrrblbl…");
+    try {
+      const [out] = await Promise.all([merging, wait(1900)]);
+      result = { ...out, name: outputName() };
+    } catch (err) {
+      state = "feeding";
+      app.classList.remove("busy");
+      setStage("feeding");
+      say("Blergh! I can't digest that.");
+      showError(`Error while merging: ${err.message || err}`);
+      render();
+      return;
+    }
+
+    await pushOut();
+    state = "done";
+    app.classList.remove("busy");
+    setStage("done");
+    app.classList.add("finished");
+    say(`Ahh… much better! ${result.pages} pages, all yours.`);
+    entries = [];
+    render();
+    downloadBtn.focus({ preventScroll: true });
+  });
+
+  downloadBtn.addEventListener("click", () => {
+    if (!result) return;
+    const url = URL.createObjectURL(new Blob([result.bytes], { type: "application/pdf" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = result.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
+
+  againBtn.addEventListener("click", () => {
+    result = null;
+    state = "feeding";
+    app.classList.remove("finished");
+    setStage("feeding");
+    showError("");
+    render();
+  });
+
+  if (!PDFDocument) {
+    showError("Error: the PDF library could not be loaded. Check your internet connection and reload the page.");
+  }
+  render();
+})();
+</script>
+</body>
+</html>

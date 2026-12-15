@@ -114,6 +114,21 @@ The tool stops with exit code `1` and writes nothing when:
 | `File(s) not found` | Check the paths in `files.json`. Relative paths start from the JSON file's folder. |
 | `Invalid JSON` | Fix the JSON syntax, for example a missing comma or quote. |
 
+## Web version
+
+`docs/index.html` is a web page that does the same job without Python or a JSON file:
+
+1. Feed the PDF files to Glomp, the page's monster: drop them on its belly, or click the belly to choose them.
+2. Put them in order by dragging them, or with the ↑ / ↓ buttons.
+3. Choose the output file name and click **Now look what I have for you**. Glomp eats the files, digests them and pushes out the merged PDF.
+4. Click **Download** on what comes out to save the merged PDF.
+
+The merge runs entirely in the browser with [pdf-lib](https://pdf-lib.js.org/), so files are never uploaded anywhere. The page needs an internet connection once, to load pdf-lib.
+
+To try it locally, open `docs/index.html` in a browser.
+
+To publish it with GitHub Pages: on GitHub, open **Settings → Pages**, set **Source** to *Deploy from a branch*, choose the `main` branch and the `/docs` folder, then save. After a minute, the page is available at `https://<your-github-user>.github.io/PDF-merger/`.
+
 ## Privacy
 
 The contents of `inputs/` and `output/` are listed in `.gitignore`, so your documents are never committed to the repository.
