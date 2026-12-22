@@ -3,23 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Feed Glomp – Free PDF Files Merger</title>
-<meta name="description" content="Feed Glomp is a free online PDF files merger. Feed your PDF files to Glomp the monster and get one merged PDF back. Everything happens in your browser: your files are never uploaded.">
+<title>Feed Glomp – Free Files Merger (PDF, images, text)</title>
+<meta name="description" content="Feed Glomp is a free online files merger. Feed your PDFs, images and text files to Glomp the monster and get one merged PDF back. Everything happens in your browser: your files are never uploaded.">
 <link rel="canonical" href="https://feed-glomp-files-merger.github.io/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://feed-glomp-files-merger.github.io/">
-<meta property="og:title" content="Feed Glomp – Free PDF Files Merger">
-<meta property="og:description" content="Feed your PDF files to Glomp the monster and get one merged PDF back. Free, private, in your browser.">
+<meta property="og:title" content="Feed Glomp – Free Files Merger">
+<meta property="og:description" content="Feed your PDFs, images and text files to Glomp the monster and get one merged PDF back. Free, private, in your browser.">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "WebApplication",
-  "name": "Feed Glomp – PDF Files Merger",
+  "name": "Feed Glomp – Files Merger",
   "alternateName": "Feed Glomp files merger",
   "url": "https://feed-glomp-files-merger.github.io/",
-  "description": "Free online tool to merge PDF files in your browser. Your files are never uploaded.",
+  "description": "Free online tool to merge PDFs, images and text files into one PDF, in your browser. Your files are never uploaded.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Any",
   "browserRequirements": "Requires a modern web browser",
@@ -189,7 +189,7 @@
     box-shadow: 0 2px 6px rgba(0, 0, 0, .2);
   }
   .paper::before {
-    content: "PDF"; position: absolute; left: 3px; right: 3px; top: 6px;
+    content: attr(data-kind); position: absolute; left: 3px; right: 3px; top: 6px;
     background: #c8102e; color: #fff; font: 800 10px/14px system-ui, sans-serif; text-align: center; border-radius: 2px;
   }
   .paper::after {
@@ -273,7 +273,7 @@
 <body>
 <main id="app">
   <h1>Feed Glomp</h1>
-  <p class="lead">Feed Glomp is a free PDF files merger. Meet Glomp: feed it your PDF files and it gives them back as one merged PDF. Everything happens in your browser: your files are never uploaded.</p>
+  <p class="lead">Feed Glomp is a free files merger. Meet Glomp: feed it your PDFs, images and text files and it gives them back as one merged PDF. Everything happens in your browser: your files are never uploaded.</p>
 
   <div class="stage feeding" id="stage">
     <svg viewBox="0 0 640 420" aria-hidden="true">
@@ -363,8 +363,8 @@
     <div class="bubble" id="bubble" role="status" aria-live="polite">Feed me with some files</div>
 
     <label class="belly-drop" id="drop">
-      <input type="file" id="picker" accept="application/pdf,.pdf" multiple>
-      <strong>Drop PDFs here</strong>
+      <input type="file" id="picker" multiple>
+      <strong>Drop files here</strong>
       <span>or click to choose</span>
     </label>
 
@@ -401,7 +401,7 @@
       <span class="count" id="count"></span>
     </div>
     <ol id="files"></ol>
-    <p class="empty" id="empty">Glomp's belly is empty. Drop at least two PDFs on it.</p>
+    <p class="empty" id="empty">Glomp's belly is empty. Drop at least two files on it: PDFs, images or text files.</p>
 
     <div class="output">
       <label for="outname">Output file name</label>
@@ -440,7 +440,7 @@
   const speed = reduceMotion ? 0.15 : 1;
   const wait = ms => new Promise(r => setTimeout(r, ms * speed));
 
-  // Each entry: { id, file, pages (number|null), error (string|null) }
+  // Each entry: { id, file, kind (pdf|image|text|office|other), pages (number|null), error (string|null) }
   let entries = [];
   let nextId = 1;
   let dragId = null;
@@ -467,14 +467,78 @@
     return (bytes / 1024 / 1024).toFixed(1) + " MB";
   }
 
+  // ---------- File types ----------
+  const TEXT_EXT = /\.(txt|text|md|markdown|csv|tsv|json|xml|log|ya?ml|ini|cfg|conf|toml|html?|css|js|ts|py|r|sql|sh|bat|java|c|h|cpp|cs|go|rb|php|tex)$/i;
+  const OFFICE_EXT = /\.(docx?|xlsx?|pptx?|odt|ods|odp|rtf|pages|numbers|key)$/i;
+  const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp|svg|avif|ico)$/i;
+
+  function kindOf(file) {
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) return "pdf";
+    if (/^image\/(?!hei[cf])/.test(file.type) || IMAGE_EXT.test(file.name)) return "image";
+    if (OFFICE_EXT.test(file.name)) return "office";
+    if (file.type.startsWith("text/") || TEXT_EXT.test(file.name)) return "text";
+    return "other";
+  }
+
+  // Text files are laid out on A4 pages in Courier (a monospace font).
+  const A4 = [595.28, 841.89];
+  const TEXT = { size: 10, lineHeight: 13, margin: 50 };
+  TEXT.cols = Math.floor((A4[0] - 2 * TEXT.margin) / (TEXT.size * 0.6));
+  TEXT.rows = Math.floor((A4[1] - 2 * TEXT.margin) / TEXT.lineHeight);
+
+  async function readText(file) {
+    const buf = await file.arrayBuffer();
+    let text = new TextDecoder("utf-8").decode(buf);
+    if (text.includes("\uFFFD")) text = new TextDecoder("windows-1252").decode(buf);
+    return text.replace(/^\uFEFF/, "");
+  }
+
+  function wrapText(text) {
+    const lines = [];
+    for (const raw of text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n")) {
+      let line = raw.trimEnd();
+      while ([...line].length > TEXT.cols) {
+        const chars = [...line];
+        let cut = chars.lastIndexOf(" ", TEXT.cols);
+        if (cut < TEXT.cols / 2) cut = TEXT.cols;
+        lines.push(chars.slice(0, cut).join("").trimEnd());
+        line = chars.slice(cut).join("").trimStart();
+      }
+      lines.push(line);
+    }
+    while (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+    return lines;
+  }
+
+  function loadImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("unreadable image")); };
+      img.src = url;
+    });
+  }
+
   async function inspect(entry) {
     try {
-      const doc = await PDFDocument.load(await entry.file.arrayBuffer());
-      entry.pages = doc.getPageCount();
+      if (entry.kind === "pdf") {
+        const doc = await PDFDocument.load(await entry.file.arrayBuffer());
+        entry.pages = doc.getPageCount();
+      } else if (entry.kind === "image") {
+        await loadImage(entry.file);
+        entry.pages = 1;
+      } else if (entry.kind === "text") {
+        entry.pages = Math.max(1, Math.ceil(wrapText(await readText(entry.file)).length / TEXT.rows));
+      } else if (entry.kind === "office") {
+        entry.error = "Office file: export it to PDF first, then feed it to Glomp";
+      } else {
+        entry.error = "Glomp can't digest this type of file";
+      }
     } catch (err) {
-      entry.error = /encrypt/i.test(String(err))
-        ? "Password-protected, Glomp can't eat this one"
-        : "Not a valid PDF";
+      entry.error = entry.kind === "pdf"
+        ? (/encrypt/i.test(String(err)) ? "Password-protected, Glomp can't eat this one" : "Not a valid PDF")
+        : entry.kind === "image" ? "Glomp can't read this image" : "Glomp can't read this file";
     }
     render();
   }
@@ -485,15 +549,14 @@
       showError("Error: the PDF library could not be loaded. Check your internet connection and reload the page.");
       return;
     }
-    const pdfs = [...fileList].filter(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
-    const skipped = fileList.length - pdfs.length;
-    for (const file of pdfs) {
-      const entry = { id: nextId++, file, pages: null, error: null };
+    const files = [...fileList];
+    for (const file of files) {
+      const entry = { id: nextId++, file, kind: kindOf(file), pages: null, error: null };
       entries.push(entry);
       inspect(entry);
     }
-    showError(skipped ? `Glomp spat out ${skipped} file(s) that are not PDFs.` : "");
-    if (pdfs.length) say("Yum! More?");
+    showError("");
+    if (files.length) say("Yum! More?");
     render();
   }
 
@@ -641,12 +704,64 @@
     return (base || "merged") + ".pdf";
   }
 
-  async function mergeFiles(files) {
+  async function addPdf(merged, file) {
+    const src = await PDFDocument.load(await file.arrayBuffer());
+    const pages = await merged.copyPages(src, src.getPageIndices());
+    pages.forEach(p => merged.addPage(p));
+  }
+
+  // Images go through a canvas: this applies the photo's orientation and
+  // turns any format the browser can read (WebP, GIF, SVG…) into PNG or JPEG.
+  async function addImage(merged, file) {
+    const img = await loadImage(file);
+    const MAX = 4000;
+    const ratio = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * ratio));
+    const h = Math.max(1, Math.round(img.naturalHeight * ratio));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    const jpeg = /jpe?g/i.test(file.type) || /\.jpe?g$/i.test(file.name);
+    if (jpeg) { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h); }
+    ctx.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise(r => canvas.toBlob(r, jpeg ? "image/jpeg" : "image/png", 0.92));
+    const bytes = await blob.arrayBuffer();
+    const embedded = jpeg ? await merged.embedJpg(bytes) : await merged.embedPng(bytes);
+
+    const [pw, ph] = w > h ? [A4[1], A4[0]] : A4;
+    const margin = 24;
+    const natural = { w: img.naturalWidth * 0.75, h: img.naturalHeight * 0.75 }; // px → pt at 96 dpi
+    const scale = Math.min(1, (pw - 2 * margin) / natural.w, (ph - 2 * margin) / natural.h);
+    const dw = natural.w * scale, dh = natural.h * scale;
+    merged.addPage([pw, ph]).drawImage(embedded, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
+  }
+
+  async function addText(merged, file, font) {
+    const cache = new Map();
+    const safe = line => [...line].map(ch => {
+      if (!cache.has(ch)) {
+        try { font.encodeText(ch); cache.set(ch, ch); } catch { cache.set(ch, "?"); }
+      }
+      return cache.get(ch);
+    }).join("");
+    const lines = wrapText(await readText(file));
+    for (let i = 0; i < lines.length; i += TEXT.rows) {
+      const page = merged.addPage(A4);
+      lines.slice(i, i + TEXT.rows).forEach((line, j) => {
+        if (line) page.drawText(safe(line), {
+          x: TEXT.margin, y: A4[1] - TEXT.margin - TEXT.size - j * TEXT.lineHeight, size: TEXT.size, font,
+        });
+      });
+    }
+  }
+
+  async function mergeFiles(items) {
     const merged = await PDFDocument.create();
-    for (const file of files) {
-      const src = await PDFDocument.load(await file.arrayBuffer());
-      const pages = await merged.copyPages(src, src.getPageIndices());
-      pages.forEach(p => merged.addPage(p));
+    let font = null;
+    for (const { file, kind } of items) {
+      if (kind === "pdf") await addPdf(merged, file);
+      else if (kind === "image") await addImage(merged, file);
+      else if (kind === "text") await addText(merged, file, font ||= await merged.embedFont(PDFLib.StandardFonts.Courier));
     }
     return { bytes: await merged.save(), pages: merged.getPageCount() };
   }
@@ -663,6 +778,8 @@
       const r = li.getBoundingClientRect();
       const paper = document.createElement("div");
       paper.className = "paper";
+      const kind = entries.find(e => e.id === Number(li.dataset.id))?.kind;
+      paper.dataset.kind = kind === "image" ? "IMG" : kind === "text" ? "TXT" : "PDF";
       paper.style.left = (r.left + 8) + "px";
       paper.style.top = (r.top + r.height / 2 - 26) + "px";
       document.body.appendChild(paper);
@@ -711,7 +828,7 @@
     stage.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
     await wait(350);
 
-    const merging = mergeFiles(entries.map(e => e.file));
+    const merging = mergeFiles(entries.map(e => ({ file: e.file, kind: e.kind })));
     merging.catch(() => {}); // handled below
     await eatFiles();
 

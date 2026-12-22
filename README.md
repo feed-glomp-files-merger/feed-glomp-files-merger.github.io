@@ -116,9 +116,14 @@ The tool stops with exit code `1` and writes nothing when:
 
 ## Web version
 
-`docs/index.html` is a web page that does the same job without Python or a JSON file:
+`docs/index.html` is a web page that does the same job without Python or a JSON file, and also accepts images and text files. It is online at https://feed-glomp-files-merger.github.io.
 
-1. Feed the PDF files to Glomp, the page's monster: drop them on its belly, or click the belly to choose them.
+1. Feed the files to Glomp, the page's monster: drop them on its belly, or click the belly to choose them. Glomp eats:
+   - PDFs, page by page;
+   - images (JPEG, PNG, GIF, WebP, SVG, BMP, AVIF), one page each, on A4;
+   - text files (TXT, Markdown, CSV, JSON, XML, code…), laid out on A4 pages in a monospace font. Characters the PDF font cannot show, such as emoji, become `?`.
+
+   Office documents (Word, Excel, PowerPoint…) cannot be converted in the browser: export them to PDF first.
 2. Put them in order by dragging them, or with the ↑ / ↓ buttons.
 3. Choose the output file name and click **Now look what I have for you**. Glomp eats the files, digests them and pushes out the merged PDF.
 4. Click **Download** on what comes out to save the merged PDF.
